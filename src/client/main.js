@@ -1375,19 +1375,24 @@ async function syncDraftToServer() {
 }
 
 /**
- * Load a draft from the server
+ * Fetch a draft from the server without changing the current game
  */
-async function loadDraft(draftId) {
+async function fetchDraft(draftId) {
   const response = await fetch(`/api/drafts/${draftId}`);
   if (!response.ok) {
     throw new Error(`Failed to load draft: ${response.status}`);
   }
+  return response.json();
+}
 
-  const draft = await response.json();
+/**
+ * Make a fetched draft the current one (edit history and current game)
+ */
+function applyDraft(draft) {
   currentDraftId = draft.id;
 
   // Restore edit history
-  editHistory.versions = draft.versions;
+  editHistory.versions = draft.versions || [];
   editHistory.currentIndex = draft.currentIndex;
 
   // Set current game data from current version
@@ -1397,7 +1402,15 @@ async function loadDraft(draftId) {
     ));
   }
 
-  console.log(`Loaded draft: ${draftId} with ${draft.versions.length} versions`);
+  console.log(`Loaded draft: ${draft.id} with ${editHistory.versions.length} versions`);
+}
+
+/**
+ * Load a draft from the server
+ */
+async function loadDraft(draftId) {
+  const draft = await fetchDraft(draftId);
+  applyDraft(draft);
   return draft;
 }
 
@@ -1460,69 +1473,12 @@ async function recoverGeneratingDrafts() {
     const drafts = await fetchDraftList();
     const generatingDrafts = drafts.filter(d => d.status === 'generating' && d.jobId);
 
-    if (generatingDrafts.length === 0) {
-      return;
-    }
-
-    console.log(`Found ${generatingDrafts.length} generating draft(s) to recover`);
-
     for (const draft of generatingDrafts) {
       try {
-        // Check if the job completed
-        const response = await fetch(`/api/jobs/${draft.jobId}`);
-
-        if (!response.ok) {
-          // Job not found or expired - mark draft as failed
-          console.log(`Job ${draft.jobId} not found for draft ${draft.id}`);
-          continue;
-        }
-
-        const jobData = await response.json();
-
-        if (jobData.status === 'completed' && jobData.gameDefinition?.gameCode) {
-          console.log(`Recovering completed game for draft ${draft.id}`);
-
-          // Load the full draft to get version history
-          const fullDraft = await loadDraft(draft.id);
-
-          // Set up game data
-          currentGameData = {
-            ...jobData.gameDefinition,
-            description: fullDraft.description
-          };
-
-          // Initialize edit history and save the generated game
-          editHistory = { versions: [], currentIndex: -1 };
-          saveToEditHistory(currentGameData);
-
-          // Show the recovered game
-          await showGeneratedGame();
-          updateShareButtonState();
-          updateEditButtonState(true);
-
-          console.log(`Recovered game from draft ${draft.id}`);
+        // Only take over the screen for generations started in this post
+        if (await resumeGeneratingDraft(draft.id, { onlyThisPost: true })) {
           return; // Only recover one at a time
-        } else if (jobData.status === 'polling' || jobData.status === 'queued') {
-          // Job still running - resume polling
-          console.log(`Resuming polling for draft ${draft.id}, job ${draft.jobId}`);
-          currentDraftId = draft.id;
-          currentJobId = draft.jobId;
-
-          // Show the creation form with the original description
-          gameDescriptionElement.value = draft.description || '';
-          showGameCreation();
-
-          // Disable form and show status
-          gameDescriptionElement.disabled = true;
-          const generateButton = document.getElementById("btn-generate-game");
-          generateButton.disabled = true;
-          generateButton.classList.add("disabled");
-
-          showGenerationStatus(`Resuming generation (${jobData.model || 'AI'})...`, "loading");
-          startJobPolling(draft.jobId);
-          return; // Only resume one at a time
         }
-        // If failed, just skip it - user can retry from drafts
       } catch (err) {
         console.error(`Error recovering draft ${draft.id}:`, err);
       }
@@ -1601,42 +1557,55 @@ function renderDraftList(drafts) {
 }
 
 /**
- * Resume a generating draft (check job status and continue polling or recover)
+ * Resume a generating draft: show the finished game, keep polling a running job,
+ * or fall back to the draft's saved game when the job failed or is gone.
+ * With onlyThisPost (startup recovery) it changes nothing unless the job was
+ * started in this post and is still running or finished. Returns true if it
+ * showed the generation or its result.
  */
-async function resumeGeneratingDraft(draftId) {
+async function resumeGeneratingDraft(draftId, { onlyThisPost = false } = {}) {
   try {
-    const draft = await loadDraft(draftId);
-    if (!draft || !draft.jobId) {
-      console.error('Draft has no jobId, cannot resume');
-      return;
+    const draft = await fetchDraft(draftId);
+
+    let jobData = null;
+    if (draft.jobId) {
+      const response = await fetch(`/api/jobs/${draft.jobId}`);
+      if (response.ok) {
+        jobData = await response.json();
+      } else {
+        console.log(`Job ${draft.jobId} for draft ${draftId} unavailable: ${response.status}`);
+      }
+    }
+
+    const completed = jobData?.status === 'completed' && jobData.gameDefinition?.gameCode;
+    const running = ['queued', 'polling', 'in_progress'].includes(jobData?.status);
+
+    if (onlyThisPost && !(jobData?.fromThisPost && (completed || running))) {
+      return false;
     }
 
     hideDraftList();
+    applyDraft(draft);
+    // An edit job keeps the draft's earlier versions; its result is appended to them
+    const hasVersions = editHistory.versions.length > 0;
 
-    // Check the job status
-    const response = await fetch(`/api/jobs/${draft.jobId}`);
-    if (!response.ok) {
-      console.log(`Job ${draft.jobId} not found, generation may have expired`);
-      gameRunner.showMessage("Generation expired\nTry again", "ERROR");
-      return;
-    }
-
-    const jobData = await response.json();
-
-    if (jobData.status === 'completed' && jobData.gameDefinition?.gameCode) {
-      // Job completed while we weren't looking - recover it
+    if (completed) {
+      isEditMode = hasVersions;
       currentGameData = {
         ...jobData.gameDefinition,
         description: draft.description
       };
-      editHistory = { versions: [], currentIndex: -1 };
-      saveToEditHistory(currentGameData);
+      saveToEditHistory(currentGameData); // the sync marks the draft as 'draft' again
+      updateEditButtons();
       await showGeneratedGame();
       updateShareButtonState();
       updateEditButtonState(true);
       console.log(`Recovered completed game from draft ${draftId}`);
-    } else if (jobData.status === 'polling' || jobData.status === 'queued') {
-      // Job still running - show form and resume polling
+      return true;
+    }
+
+    if (running) {
+      isEditMode = hasVersions;
       currentJobId = draft.jobId;
       gameDescriptionElement.value = draft.description || '';
       showGameCreation();
@@ -1646,21 +1615,35 @@ async function resumeGeneratingDraft(draftId) {
       generateButton.classList.add("disabled");
       showGenerationStatus(`Resuming generation (${jobData.model || 'AI'})...`, "loading");
       startJobPolling(draft.jobId);
-    } else if (jobData.status === 'failed') {
-      gameRunner.showMessage("Generation failed\nTry again", "ERROR");
+      return true;
     }
+
+    // The job failed or is gone
+    const reason = jobData?.status === 'failed' ? "Generation failed" : "Generation expired";
+    if (hasVersions) {
+      // An edit that didn't finish: open the game as it was, and stop showing it as generating
+      await selectDraft(draftId, draft);
+      await syncDraftToServer().catch(err => console.error('Error clearing generating status:', err));
+    } else {
+      // Nothing was ever generated: drop the empty draft so it doesn't stay "Generating..."
+      gameRunner.showMessage(`${reason}\nTry again`, "ERROR");
+      await deleteDraft(draftId).catch(err => console.error('Error deleting failed draft:', err));
+    }
+    return false;
   } catch (error) {
     console.error('Error resuming generating draft:', error);
-    gameRunner.showMessage("Error resuming\ngeneration", "ERROR");
+    if (!onlyThisPost) gameRunner.showMessage("Error resuming\ngeneration", "ERROR");
+    return false;
   }
 }
 
 /**
  * Select and load a draft
  */
-async function selectDraft(draftId) {
-  const draft = await loadDraft(draftId);
+async function selectDraft(draftId, fetched = null) {
+  const draft = fetched || await loadDraft(draftId);
   if (!draft) return;
+  if (fetched) applyDraft(fetched);
 
   hideDraftList();
 

@@ -316,8 +316,10 @@ router.get("/api/jobs/:jobId", async (req, res) => {
       return;
     }
 
-    // Verify job belongs to this post (security check)
-    if (job.postId !== postId) {
+    // Verify job belongs to this post or this user (drafts are per user, so a
+    // generating draft can be reopened from another post)
+    const ownsJob = job.userId && job.userId !== 'anonymous' && job.userId === context.userId;
+    if (job.postId !== postId && !ownsJob) {
       res.status(403).json({
         status: "error",
         message: "Access denied",
@@ -471,6 +473,7 @@ router.get("/api/jobs/:jobId", async (req, res) => {
       status: job.status,
       model: job.model,
       createdAt: parseInt(job.createdAt),
+      fromThisPost: job.postId === postId,
     };
 
     // Add progress for in-progress jobs
