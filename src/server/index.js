@@ -815,6 +815,14 @@ router.post("/api/post/create", async (req, res) => {
       });
     }
 
+    // The post is made from the player's account, so they have to be logged in
+    if (!context.userId) {
+      return res.status(401).json({
+        success: false,
+        error: "Log in to post your game"
+      });
+    }
+
     // Generate screenshot server-side
     let screenshotUrl = null;
     try {
@@ -851,11 +859,16 @@ router.post("/api/post/create", async (req, res) => {
       // Continue without screenshot rather than failing the entire post
     }
 
-    // Post opens on the inline splash.html entry, which expands into the game entry
+    // Post opens on the inline splash.html entry, which expands into the game entry.
+    // It's posted as the player (they pressed POST TO REDDIT); Reddit requires the
+    // content they made to be passed as userGeneratedContent for that
+    const postText = gameDescription || message || "AI-powered retro game.";
     const post = await reddit.submitCustomPost({
       subredditName: context.subredditName,
       title: title,
-      textFallback: { text: gameDescription || message || "AI-powered retro game." },
+      runAs: "USER",
+      userGeneratedContent: { text: `${title}\n\n${postText}` },
+      textFallback: { text: postText },
       ...(screenshotUrl ? { styles: { shareImageUrl: screenshotUrl } } : {}),
     });
 

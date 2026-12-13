@@ -132,7 +132,7 @@ App registers subreddit menu for moderators (`/internal/menu/post-create`) and a
 - `POST /api/drafts/:draftId/publish`: Publish draft as a Reddit post
 
 ### Post Management
-- `POST /api/post/create`: Create shareable game post with screenshot
+- `POST /api/post/create`: Create shareable game post with screenshot, posted as the user (`runAs: 'USER'`, needs `SUBMIT_POST` in `devvit.json` and `userGeneratedContent`); the moderator menu's "Create a new post" still posts as the app
 - `POST /api/comment/post`: Share a high score as the user (`runAs: 'USER'`) after they press POST SCORE: with no message it replies to the post's stickied app comment (`game:{postId}:scoresCommentId`, created on first use); with a message it's top-level. Reddit app review requires this
 - `GET /api/init`: Initialize application state and user context
 

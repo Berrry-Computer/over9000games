@@ -899,8 +899,13 @@ async function publishGameToReddit() {
       }),
     });
 
+    if (response.status === 401) {
+      showLoginPrompt();
+      throw new Error("Log in to post your game");
+    }
     if (!response.ok) {
-      throw new Error(`Post creation failed: ${response.status}`);
+      const body = await response.json().catch(() => null);
+      throw new Error(body?.error || `Post creation failed: ${response.status}`);
     }
 
     const postData = await response.json();
