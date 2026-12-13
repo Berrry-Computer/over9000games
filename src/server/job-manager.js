@@ -13,7 +13,7 @@ export class JobManager {
       postId,
       description,
       userId,
-      model: options.model || 'gpt-6.1-sol',
+      model: options.model || 'gpt-6.2-sol',
       status: 'queued',
       priority: String(options.priority || 0),
       createdAt: Date.now().toString()
@@ -195,6 +195,6 @@ export class JobManager {
 
   getEstimatedTime(model) {
     // Based on testbed data: avg 165s, median 164s, 90th percentile 265s
-    return 180; // seconds (gpt-6.1-sol - 3 minutes, covers ~85% of cases)
+    return 180; // seconds (gpt-6.2-sol took 127-143s in local tests)
   }
 }

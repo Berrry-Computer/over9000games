@@ -82,7 +82,7 @@ Examples:
   node scripts/test-generation.js --model openai/gpt-4o-mini --prompt "a snake game"
   node scripts/test-generation.js --models "openai/gpt-4o-mini,anthropic/claude-3.5-sonnet"
   node scripts/test-generation.js --model google/gemini-2.0-flash-exp --prompt "a space invaders clone"
-  node scripts/test-generation.js --model openai/gpt-6.1-sol --edit src/shared/test-games/pong.js --prompt "make the ball faster"
+  node scripts/test-generation.js --model openai/gpt-6.2-sol --edit src/shared/test-games/pong.js --prompt "make the ball faster"
         `);
         process.exit(0);
       default:

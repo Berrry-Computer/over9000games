@@ -186,9 +186,9 @@ router.post("/api/game/generate", async (req, res) => {
 
     if (!await checkGenerationAllowed(res)) return;
 
-    // Use gpt-6.1-sol by default unless overridden for testing or by the request body.
+    // Use gpt-6.2-sol by default unless overridden for testing or by the request body.
     const isTestbed = context.subredditName === 'testbed';
-    const defaultModel = process.env.TEST_MODEL || 'gpt-6.1-sol';
+    const defaultModel = process.env.TEST_MODEL || 'gpt-6.2-sol';
     const selectedModel = model || defaultModel;
     console.log(`Model selection: subreddit=${context.subredditName}, isTestbed=${isTestbed}, using=${selectedModel}`);
 
@@ -261,9 +261,9 @@ router.post("/api/game/edit", async (req, res) => {
 
     if (!await checkGenerationAllowed(res)) return;
 
-    // Use gpt-6.1-sol by default unless overridden for testing.
+    // Use gpt-6.2-sol by default unless overridden for testing.
     const isTestbed = context.subredditName === 'testbed';
-    const defaultModel = process.env.TEST_MODEL || 'gpt-6.1-sol';
+    const defaultModel = process.env.TEST_MODEL || 'gpt-6.2-sol';
     console.log(`Edit model selection: subreddit=${context.subredditName}, isTestbed=${isTestbed}, using=${defaultModel}`);
 
     // Create async job for editing (also background now)

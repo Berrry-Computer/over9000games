@@ -152,7 +152,7 @@ client polls GET /api/jobs/:id ◄───────────────�
 - `node scripts/test-console.js`: tilemap, text layer, memory regions, palette, line scroll and music sequencer tests
 - `node scripts/test-code-tools.js`: the code tools the model edits games with
 - `node scripts/golden-frames.js --check scripts/goldens.json src/shared/test-games/`: sample games render the recorded frames (`--record` to update after an intended change)
-- `node scripts/test-generation.js --model "openai/gpt-6.1-sol" --prompt "snake game"`: generate through OpenRouter, including the smoke test and screenshot review; `--models a,b` compares models; `--edit game.js` edits an existing game with the code tools. Needs `OPENROUTER_API_KEY`; results go to `./generated-games/`
+- `node scripts/test-generation.js --model "openai/gpt-6.2-sol" --prompt "snake game"`: generate through OpenRouter, including the smoke test and screenshot review; `--models a,b` compares models; `--edit game.js` edits an existing game with the code tools. Needs `OPENROUTER_API_KEY`; results go to `./generated-games/`
 
 ### Local testbed
 `src/testbed/` runs the real server with Devvit APIs mocked through Node.js ESM loader hooks (Reddit context, media uploads, Redis), so games and generation can be tested without uploading. The testbed reads the sample games at startup; restart it after editing them.

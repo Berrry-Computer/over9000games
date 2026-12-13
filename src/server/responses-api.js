@@ -13,7 +13,7 @@ export class ResponsesAPI {
     this.gameRunner = new HeadlessGameRunner();
   }
 
-  async createResponse(description, model = 'gpt-6.1-sol', previousGame = null) {
+  async createResponse(description, model = 'gpt-6.2-sol', previousGame = null) {
     const prompt = createGameGenerationPrompt(description, previousGame);
 
     console.log(`Creating OpenAI response with model ${model}:`, description.substring(0, 100) + '...');
@@ -129,6 +129,8 @@ export class ResponsesAPI {
 
     // Handle completed response
     if (data.status === 'completed' || data.status === 'complete') {
+      const u = data.usage || {};
+      console.log(`[usage] ${responseId} model=${data.model} input=${u.input_tokens || 0} cached=${u.input_tokens_details?.cached_tokens || 0} output=${u.output_tokens || 0} reasoning=${u.output_tokens_details?.reasoning_tokens || 0}`);
       const calls = (data.output || []).filter(item => item.type === 'function_call');
       if (calls.length) {
         console.log(`Response ${responseId} called ${calls.map(c => c.name).join(', ')}`);
