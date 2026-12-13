@@ -100,6 +100,23 @@ body {
   border-bottom: 3px solid var(--nes-dark-gray);
 }
 
+.btn.login-score-btn {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  flex: none;
+  min-height: 28px;
+  z-index: 5;
+  background: var(--nes-yellow);
+  color: var(--nes-black);
+  text-shadow: none;
+  border-top: 3px solid #ffff88;
+  border-left: 3px solid #ffff88;
+  border-right: 3px solid #888800;
+  border-bottom: 3px solid #888800;
+}
+
 .btn.edit-btn {
   background: var(--nes-blue);
   color: var(--nes-white);

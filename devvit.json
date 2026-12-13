@@ -43,6 +43,13 @@
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/migrate-screenshots"
+      },
+      {
+        "label": "Clean up old jobs",
+        "description": "Delete game generation jobs older than 30 days",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/cleanup-jobs"
       }
     ]
   },

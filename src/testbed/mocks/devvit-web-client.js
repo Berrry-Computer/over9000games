@@ -23,5 +23,13 @@ export function navigateTo(url) {
   window.location.href = url;
 }
 
+/**
+ * Login prompt - the testbed is always logged in
+ */
+export function showLoginPrompt() {
+  console.log('[TESTBED] Login prompt requested');
+  alert('Login prompt (testbed)');
+}
+
 // Note: Fetch interception is handled by HTML injection in devvit-web-server.js
 // to ensure it runs before client code loads

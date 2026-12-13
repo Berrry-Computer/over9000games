@@ -1,4 +1,4 @@
-import { navigateTo } from "@devvit/web/client";
+import { navigateTo, showLoginPrompt } from "@devvit/web/client";
 import { getGameRunner } from "./game-runner.js";
 import { debugPanel } from "./debug-panel.js";
 import { isSoundEnabled, setSoundEnabled } from "./audio/audio-manager.js";
@@ -33,6 +33,7 @@ const draftListElement = document.getElementById("draft-list");
 
 // Current game state
 let currentGameData = null;
+let isLoggedIn = false;
 let isTestGame = false;
 
 // Edit state management
@@ -80,6 +81,7 @@ async function fetchInitialData() {
       currentPostId = data.postId;
       currentUsername = data.username;
       currentHighScores = data.highScores;
+      isLoggedIn = !!data.loggedIn;
 
       if (data.gameDefinition && data.gameDefinition.gameCode) {
         // Store the game data for restart functionality
@@ -100,6 +102,11 @@ async function fetchInitialData() {
         // Check if there are any generating drafts that need recovery
         await recoverGeneratingDrafts();
       }
+
+      // Back from logging in: reopen the form with what they typed before,
+      // or save the score they logged in for
+      reopenPromptAfterLogin();
+      submitPendingScore().catch(err => console.error('Error saving score after login:', err));
     } else {
       console.error("Invalid response type from /api/init", data);
       gameRunner.showMessage("Failed to load\ngame data", "ERROR");
@@ -208,8 +215,14 @@ async function submitScore(score) {
     return;
   }
 
-  if (!currentPostId || !currentUsername) {
-    console.log("Score submission skipped - missing postId or username");
+  if (!currentPostId) {
+    console.log("Score submission skipped - missing postId");
+    return;
+  }
+
+  if (!isLoggedIn) {
+    // Logged out: offer to log in and save this score, without stopping them from playing on
+    if (score > 0) showLoginToSaveScore(score);
     return;
   }
 
@@ -273,9 +286,48 @@ async function loadLeaderboard() {
   }
 }
 
+// Logged-out players get an optional button at game over. If they log in, the post
+// reloads and the score from that run is submitted then.
+const PENDING_SCORE_KEY = 'res9000:pendingScore';
+const PENDING_SCORE_MAX_AGE_MS = 30 * 60 * 1000;
+const loginScoreButton = document.getElementById("btn-login-score");
+let scoreToSave = null;
+
+function showLoginToSaveScore(score) {
+  scoreToSave = score;
+  if (loginScoreButton) loginScoreButton.style.display = "block";
+}
+
+function hideLoginToSaveScore() {
+  scoreToSave = null;
+  if (loginScoreButton) loginScoreButton.style.display = "none";
+}
+
+loginScoreButton?.addEventListener("click", (e) => {
+  e.stopPropagation(); // a tap on the screen at game over restarts the game
+  if (scoreToSave == null) return;
+  localStorage.setItem(PENDING_SCORE_KEY, JSON.stringify({
+    postId: currentPostId, score: scoreToSave, at: Date.now()
+  }));
+  showLoginPrompt();
+});
+
+// After logging in: submit the score they asked to save
+async function submitPendingScore() {
+  let pending = null;
+  try {
+    pending = JSON.parse(localStorage.getItem(PENDING_SCORE_KEY) || 'null');
+  } catch {}
+  if (!pending || !isLoggedIn) return;
+  localStorage.removeItem(PENDING_SCORE_KEY);
+  if (pending.postId !== currentPostId || Date.now() - pending.at > PENDING_SCORE_MAX_AGE_MS) return;
+  await submitScore(pending.score);
+}
+
 // Shared restart logic - reloads game code to reset QuickJS VM
 // Used by: RESTART button, Enter key, START button (when game over), canvas tap (when game over)
 async function restartGame() {
+  hideLoginToSaveScore();
   if (gameRunner && currentGameData?.gameCode) {
     // Reload the game code to completely reset the VM state
     await gameRunner.loadCode(currentGameData.gameCode, {
@@ -291,6 +343,62 @@ window.loadLeaderboard = loadLeaderboard;
 window.submitScore = submitScore;
 window.restartCurrentGame = restartGame;  // Expose shared restart function
 
+// What the player types into the create/edit form is kept in localStorage until a
+// generation starts with it, so closing the form or logging in doesn't lose it
+const PROMPT_KEY = 'res9000:prompt';
+
+function loadSavedPrompt() {
+  try {
+    return JSON.parse(localStorage.getItem(PROMPT_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+function savePrompt(extra = {}) {
+  const text = gameDescriptionElement.value;
+  if (!text.trim()) {
+    localStorage.removeItem(PROMPT_KEY);
+    return;
+  }
+  localStorage.setItem(PROMPT_KEY, JSON.stringify({
+    text, edit: isEditMode, postId: currentPostId, ...extra
+  }));
+}
+
+function clearSavedPrompt() {
+  localStorage.removeItem(PROMPT_KEY);
+}
+
+// The saved prompt belongs to this form if it's for the same mode (and the same game when editing)
+function savedPromptFor(edit) {
+  const saved = loadSavedPrompt();
+  if (!saved || saved.edit !== edit) return null;
+  if (edit && saved.postId !== currentPostId) return null;
+  return saved;
+}
+
+// Keep what they typed, then let Reddit ask them to log in
+function promptLogin(statusMessage) {
+  if (gameCreationElement.style.display === "block") savePrompt({ afterLogin: true });
+  if (statusMessage) showGenerationStatus(statusMessage, "error");
+  showLoginPrompt();
+}
+
+function reopenPromptAfterLogin() {
+  const saved = loadSavedPrompt();
+  if (!saved?.afterLogin || !isLoggedIn) return;
+  localStorage.setItem(PROMPT_KEY, JSON.stringify({ ...saved, afterLogin: false }));
+  if (saved.edit) {
+    if (saved.postId !== currentPostId || !currentGameData) return;
+    startEditMode(); // fills in the saved text
+  } else {
+    showGameCreation();
+  }
+}
+
+gameDescriptionElement?.addEventListener("input", () => savePrompt());
+
 function showGameCreation() {
   // Set modal title based on mode
   if (isEditMode) {
@@ -303,6 +411,12 @@ function showGameCreation() {
     gameCreationSubtitleElement.textContent = "Describe your game and AI will build it!";
     gameDescriptionElement.placeholder = "snake game with power-ups\npong with lasers\nplatformer with coins\nspace shooter with aliens";
     editActionsElement.style.display = "none";
+  }
+
+  // Bring back what they typed last time for this form
+  if (!gameDescriptionElement.value) {
+    const saved = savedPromptFor(isEditMode);
+    if (saved) gameDescriptionElement.value = saved.text;
   }
 
   gameCreationElement.style.display = "block";
@@ -468,13 +582,21 @@ async function generateGame() {
       body: JSON.stringify(requestBody),
     });
 
+    if (response.status === 401) {
+      promptLogin("Log in to create games. Your text is saved.");
+      resetGenerationForm();
+      return;
+    }
     if (!response.ok) {
-      throw new Error(`Request failed: ${response.status}`);
+      // 429 (too many games this hour) comes with a message to show
+      const body = await response.json().catch(() => null);
+      throw new Error(body?.message || `Request failed: ${response.status}`);
     }
 
     const data = await response.json();
 
     if (data.type === "generate_async") {
+      clearSavedPrompt();
       // Handle async job
       currentJobId = data.jobId;
 
@@ -512,6 +634,8 @@ function startJobPolling(jobId) {
   }
 
   let polling = false;
+  let failures = 0;
+  const MAX_POLL_FAILURES = 5;
   pollInterval = setInterval(async () => {
     // A poll can take longer than the interval (smoke tests, tool calls); don't overlap them
     if (polling) return;
@@ -524,6 +648,7 @@ function startJobPolling(jobId) {
       }
 
       const jobData = await response.json();
+      failures = 0;
 
       switch (jobData.status) {
         case 'queued':
@@ -581,8 +706,14 @@ function startJobPolling(jobId) {
     } catch (error) {
       console.error("Error polling job status:", error);
 
-      // Don't clear interval immediately - might be temporary network issue
-      // Only stop after several failures
+      // Keep going through a temporary network issue, but not forever
+      if (++failures >= MAX_POLL_FAILURES && pollInterval) {
+        clearInterval(pollInterval);
+        pollInterval = null;
+        currentJobId = null;
+        showGenerationStatus(`Lost track of the generation: ${error.message}`, "error");
+        resetGenerationForm();
+      }
     } finally {
       polling = false;
     }
@@ -651,12 +782,27 @@ function cancelGeneration() {
   }
 
   if (currentJobId) {
-    console.log(`Cancelling job ${currentJobId}`);
+    const jobId = currentJobId;
+    const draftId = currentDraftId;
+    const wasEdit = isEditMode;
+    console.log(`Cancelling job ${jobId}`);
     currentJobId = null;
+
+    // Stop the job on the server and take the draft out of "Generating..."
+    (async () => {
+      await fetch(`/api/jobs/${jobId}/cancel`, { method: 'POST' });
+      if (!draftId) return;
+      if (wasEdit && editHistory.versions.length > 0) {
+        await syncDraftToServer(); // back to the game as it was before the edit
+      } else {
+        await deleteDraft(draftId); // a new game that never got made
+      }
+    })().catch(err => console.error('Error cancelling generation:', err));
   }
 
   showGenerationStatus("Generation cancelled", "error");
   resetGenerationForm();
+  savePrompt(); // the text is still in the box: keep it if they close the form
 }
 
 async function reloadGameInPlace() {
@@ -1106,7 +1252,7 @@ const handleEdit = async () => {
   // If no game exists, check for drafts first
   if (!currentGameData) {
     const drafts = await fetchDraftList();
-    if (drafts.length > 0) {
+    if (drafts?.length > 0) {
       await showDraftList();
     } else {
       showGameCreation();
@@ -1419,6 +1565,9 @@ async function loadDraft(draftId) {
  */
 async function fetchDraftList() {
   const response = await fetch('/api/drafts');
+  if (response.status === 401) {
+    return null; // logged out: no drafts
+  }
   if (!response.ok) {
     throw new Error(`Failed to fetch drafts: ${response.status}`);
   }
@@ -1470,7 +1619,7 @@ async function markDraftPublished(postId) {
  */
 async function recoverGeneratingDrafts() {
   try {
-    const drafts = await fetchDraftList();
+    const drafts = await fetchDraftList() || [];
     const generatingDrafts = drafts.filter(d => d.status === 'generating' && d.jobId);
 
     for (const draft of generatingDrafts) {
@@ -1493,6 +1642,10 @@ async function recoverGeneratingDrafts() {
  */
 async function showDraftList() {
   const drafts = await fetchDraftList();
+  if (!drafts) {
+    promptLogin();
+    return;
+  }
   renderDraftList(drafts);
   draftListModal.style.display = "block";
 }

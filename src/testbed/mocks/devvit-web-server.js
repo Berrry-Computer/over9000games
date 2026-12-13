@@ -812,8 +812,8 @@ export const redis = {
     // Build redis client options
     const redisOpts = {};
     if (options?.reverse) redisOpts.REV = true;
-    if (options?.by === 'lex') redisOpts.BYLEX = true;
-    if (options?.by === 'score') redisOpts.BYSCORE = true;
+    if (options?.by === 'lex') redisOpts.BY = 'LEX';
+    if (options?.by === 'score') redisOpts.BY = 'SCORE';
     if (options?.limit) {
       redisOpts.LIMIT = { offset: options.limit.offset, count: options.limit.count };
     }

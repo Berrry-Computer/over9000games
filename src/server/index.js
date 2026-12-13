@@ -39,6 +39,25 @@ app.use(express.text());
 
 const router = express.Router();
 
+// Creating and editing games costs model calls: logged-in users only, and a few per hour
+const GENERATIONS_PER_HOUR = 10;
+
+async function checkGenerationAllowed(res) {
+  const userId = context.userId;
+  if (!userId) {
+    res.status(401).json({ status: "error", message: "Log in to create games" });
+    return null;
+  }
+  const key = `ratelimit:generate:${userId}:${Math.floor(Date.now() / 3600000)}`;
+  const count = await redis.incrBy(key, 1);
+  if (count === 1) await redis.expire(key, 3600);
+  if (count > GENERATIONS_PER_HOUR) {
+    res.status(429).json({ status: "error", message: "Too many games this hour, try again later" });
+    return null;
+  }
+  return userId;
+}
+
 router.get("/api/init", async (_req, res) => {
   const { postId } = context;
 
@@ -55,6 +74,7 @@ router.get("/api/init", async (_req, res) => {
         type: "init",
         postId: postId,
         username: username ?? "anonymous",
+        loggedIn: !!context.userId,
         gameDefinition: {
           gameCode,
           isPublished: false // Test games are not published
@@ -126,6 +146,7 @@ router.get("/api/init", async (_req, res) => {
       type: "init",
       postId: postId,
       username: username ?? "anonymous",
+      loggedIn: !!context.userId,
       gameDefinition,
       metadata: {
         ...metadata,
@@ -162,6 +183,8 @@ router.post("/api/game/generate", async (req, res) => {
       });
       return;
     }
+
+    if (!await checkGenerationAllowed(res)) return;
 
     // Use gpt-6.1-sol by default unless overridden for testing or by the request body.
     const isTestbed = context.subredditName === 'testbed';
@@ -236,6 +259,8 @@ router.post("/api/game/edit", async (req, res) => {
       return;
     }
 
+    if (!await checkGenerationAllowed(res)) return;
+
     // Use gpt-6.1-sol by default unless overridden for testing.
     const isTestbed = context.subredditName === 'testbed';
     const defaultModel = process.env.TEST_MODEL || 'gpt-6.1-sol';
@@ -293,6 +318,23 @@ router.post("/api/game/edit", async (req, res) => {
 });
 
 // New endpoint for checking job status
+router.post("/api/jobs/:jobId/cancel", async (req, res) => {
+  try {
+    const job = await jobManager.getJob(req.params.jobId);
+    if (!job || !context.userId || job.userId !== context.userId) {
+      res.status(404).json({ status: "error", message: "Job not found" });
+      return;
+    }
+    if (job.status !== 'completed' && job.status !== 'failed') {
+      await jobManager.markJobFailed(job.id, new Error('Cancelled'));
+    }
+    res.json({ status: "cancelled" });
+  } catch (error) {
+    console.error(`Error cancelling job ${req.params.jobId}:`, error);
+    res.status(500).json({ status: "error", message: error.message });
+  }
+});
+
 router.get("/api/jobs/:jobId", async (req, res) => {
   const { jobId } = req.params;
   const { postId } = context;
@@ -999,6 +1041,29 @@ router.post("/internal/menu/migrate-screenshots", async (_req, res) => {
 });
 
 // Also update the API endpoint to use the same approach
+// Delete generation jobs older than drafts live (30 days), so no draft still points at them
+const JOB_CLEANUP_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+router.post("/internal/menu/cleanup-jobs", async (_req, res) => {
+  try {
+    let deleted = 0;
+    let result;
+    // A few batches per run; run it again if there are more
+    for (let batch = 0; batch < 5; batch++) {
+      result = await jobManager.cleanupOldJobs(JOB_CLEANUP_AGE_MS);
+      deleted += result.deleted;
+      if (!result.more) break;
+    }
+    const message = `Deleted ${deleted} old jobs, ${result.remaining} left` +
+      (result.more ? ' (run again for more)' : '');
+    console.log(`Job cleanup: ${message}`);
+    res.json({ showToast: message });
+  } catch (error) {
+    console.error("Job cleanup error:", error);
+    res.json({ showToast: `Job cleanup failed: ${error.message}` });
+  }
+});
+
 router.post("/api/admin/migrate-screenshots", async (req, res) => {
   try {
     const { limit = 10, dryRun = false } = req.body;

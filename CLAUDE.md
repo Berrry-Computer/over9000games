@@ -140,6 +140,7 @@ App registers subreddit menu for moderators (`/internal/menu/post-create`) and a
 - `POST /internal/on-app-install`: App installation handler
 - `POST /internal/menu/post-create`: Create new game post from subreddit menu
 - `POST /internal/menu/migrate-screenshots`: Generate screenshots for old posts (moderator only)
+- `POST /internal/menu/cleanup-jobs`: Delete generation jobs older than 30 days (moderator only; jobs are otherwise kept forever, `job_queue` indexes them by creation time)
 - `POST /api/admin/migrate-screenshots`: Admin endpoint for screenshot migration
 
 ## Development Notes
@@ -213,6 +214,7 @@ Project uses ES modules (`"type": "module"`) with separate tsconfig for client/s
 ### Gotchas
 - **Keys**: X = A button, Z = B button (Space pause, Enter restart, Esc close menu)
 - **QuickJS build**: the client imports only `@jitl/quickjs-wasmfile-release-sync` (via `quickjs-emscripten-core`); `getQuickJS()` bundles all four variants, each named `emscripten-module.wasm`, and a rebuild can then serve the wrong one ("LinkError: import function must be callable"). The server uses `@jitl/quickjs-singlefile-cjs-release-sync`
+- **Logged-out players**: can play, but generate/edit return 401 (and are limited to `GENERATIONS_PER_HOUR` per user) and drafts need login; the client then calls `showLoginPrompt()`. The create/edit prompt text is kept in `localStorage` (`res9000:prompt`) until a job starts, and the form reopens with it after login. At game over they get an optional LOG IN TO SAVE SCORE button; the score is kept in `res9000:pendingScore` and submitted when the post reloads logged in
 - **Sound opt-in**: sound is off until the player presses SOUND in the action bar (Reddit app review); no AudioContext is created before that. The choice is kept in `localStorage` (`res9000:sound`) and gated in `AudioManager` (`isSoundEnabled`/`setEnabled`)
 - **Audio**: sounds and music notes are dropped while the AudioContext isn't running (a suspended context's clock stands still, so queued notes would all play at once on resume); pausing suspends the context
 - **Text backing**: `REG_TEXT_BG` boxes every text cell including the HUD and persists; samples dim the scene with `PAL` behind title text instead

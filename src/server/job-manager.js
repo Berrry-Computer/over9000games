@@ -160,6 +160,28 @@ export class JobManager {
     console.log(`Job ${jobId} failed:`, error.message);
   }
 
+  // Delete jobs created before olderThanMs, oldest first, at most `limit` per call.
+  // job_queue holds every job by creation time, so it doubles as the index.
+  async cleanupOldJobs(olderThanMs, limit = 200) {
+    const cutoff = Date.now() - olderThanMs;
+    const old = await this.redis.zRange('job_queue', 0, cutoff, {
+      by: 'score',
+      limit: { offset: 0, count: limit }
+    });
+    const jobIds = old.map(entry => entry.member);
+
+    for (const jobId of jobIds) {
+      await this.redis.del(`job:${jobId}`);
+    }
+    if (jobIds.length) {
+      await this.redis.zRem('job_queue', jobIds);
+      await this.redis.zRem('active_jobs', jobIds);
+    }
+
+    const remaining = await this.redis.zCard('job_queue');
+    return { deleted: jobIds.length, more: jobIds.length === limit, remaining };
+  }
+
   calculateProgress(job) {
     const now = Date.now();
     const startTime = parseInt(job.startedAt || job.createdAt);
