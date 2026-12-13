@@ -32,6 +32,7 @@ This is a Devvit web application that implements a retro NES-style game console 
 - Devvit configuration (`devvit.json`) defines entry points and API key settings
   - Default entry: `splash.html` (regular height, inline)
   - Game entry: `index.html` (tall height)
+  - Direct launch: `_direct_launch` → `index.html`, so games opened from Featured/Play Again/category feeds on mobile skip the splash
 
 ## Essential Commands
 

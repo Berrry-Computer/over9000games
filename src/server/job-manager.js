@@ -194,7 +194,7 @@ export class JobManager {
   }
 
   getEstimatedTime(model) {
-    // Based on testbed data: avg 165s, median 164s, 90th percentile 265s
-    return 180; // seconds (gpt-6.2-sol took 127-143s in local tests)
+    // gpt-6.2-sol took 127-192s in local benchmarks (Dec 2026), bigger games the longest
+    return 210; // seconds
   }
 }

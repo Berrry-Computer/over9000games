@@ -2,7 +2,7 @@
   "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
   "name": "over9000games",
   "marketingAssets": {
-    "icon": "assets/icon.png"
+    "icon": "assets/icon-1024.png"
   },
   "post": {
     "dir": "dist/client",
@@ -14,6 +14,9 @@
       "game": {
         "entry": "index.html",
         "height": "tall"
+      },
+      "_direct_launch": {
+        "entry": "index.html"
       }
     }
   },
