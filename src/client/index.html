@@ -18,12 +18,19 @@
     <div class="console-container">
       <!-- Action buttons bar -->
       <div class="action-bar">
+        <div class="brand">RES-9000</div>
         <button class="btn edit-btn" id="btn-edit-game">EDIT</button>
-        <button class="btn restart-btn" id="btn-restart-game">RESTART</button>
+        <button class="btn icon-btn restart-btn" id="btn-restart-game" title="Restart" aria-label="Restart">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"/><path d="M14.5 1.5v5h-5z" fill="currentColor"/></svg>
+        </button>
+        <button class="btn icon-btn sound-btn" id="btn-sound" aria-pressed="false" title="Sound off" aria-label="Sound off"></button>
+        <button class="btn icon-btn debug-btn" id="btn-debug" title="Debug" aria-label="Debug">
+          <svg viewBox="0 0 8 8" aria-hidden="true"><path fill="currentColor" d="M2 0h1v1h2V0h1v1H5v1h1v1h2v1H6v1h2v1H6v1H5v1H3V7H2V6H0V5h2V4H0V3h2V2h1V1H2z"/></svg>
+        </button>
         <button class="btn post-btn" id="btn-publish-current">POST</button>
-        <button class="btn sound-btn" id="btn-sound" aria-pressed="false">SOUND OFF</button>
-        <button class="btn debug-btn" id="btn-debug">DEBUG</button>
       </div>
+      <!-- Game title and best score, in the space left above the square screen -->
+      <div class="info-line"><span id="info-title"></span><span id="info-best"></span></div>
 
       <div class="console-screen" id="console-screen">
         <div class="canvas-wrapper">
@@ -38,6 +45,7 @@
 
       <!-- Touch controls (mobile/tablet) -->
       <div class="controls">
+        <div class="power-led" aria-hidden="true"><i></i>POWER</div>
         <div class="dpad-container">
           <div class="dpad-touch-zone" id="dpad-touch-zone"></div>
           <div class="dpad">

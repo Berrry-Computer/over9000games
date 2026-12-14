@@ -214,6 +214,7 @@ Project uses ES modules (`"type": "module"`) with separate tsconfig for client/s
 
 ### Gotchas
 - **Keys**: X = A button, Z = B button (Space pause, Enter restart, Esc close menu)
+- **Touch controls**: pointer events on `.controls` track each finger (`setupTouchControls` in `game-runner.js`), so the D-pad and A/B work together; a thumb between A and B presses both; taps shorter than a frame are latched until `update()` has seen them. Keyboard and touch are kept apart (`inputSources`)
 - **QuickJS build**: the client imports only `@jitl/quickjs-wasmfile-release-sync` (via `quickjs-emscripten-core`); `getQuickJS()` bundles all four variants, each named `emscripten-module.wasm`, and a rebuild can then serve the wrong one ("LinkError: import function must be callable"). The server uses `@jitl/quickjs-singlefile-cjs-release-sync`
 - **Logged-out players**: can play, but generate/edit return 401 (and are limited to `GENERATIONS_PER_HOUR` per user) and drafts need login; the client then calls `showLoginPrompt()`. The create/edit prompt text is kept in `localStorage` (`res9000:prompt`) until a job starts, and the form reopens with it after login. At game over they get an optional LOG IN TO SAVE SCORE button; the score is kept in `res9000:pendingScore` and submitted when the post reloads logged in
 - **Sound opt-in**: sound is off until the player presses SOUND in the action bar (Reddit app review); no AudioContext is created before that. The choice is kept in `localStorage` (`res9000:sound`) and gated in `AudioManager` (`isSoundEnabled`/`setEnabled`)

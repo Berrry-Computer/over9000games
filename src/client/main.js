@@ -57,6 +57,7 @@ function initializeConsole() {
   try {
     gameRunner = getGameRunner("console-canvas");
     console.log("Game runner created");
+    gameRunner.onGameLoaded = () => updateInfoLine();
 
     // Connect debug panel to game runner
     gameRunner.setDebugPanelRef(debugPanel);
@@ -161,6 +162,7 @@ async function loadTestGameFromHomepage(gameName) {
 
   // Reinitialize game runner with new canvases
   gameRunner = getGameRunner("console-canvas");
+  gameRunner.onGameLoaded = () => updateInfoLine();
 
   // Load the test game
   await loadTestGame(gameName);
@@ -271,6 +273,7 @@ async function loadLeaderboard() {
     console.log("loadLeaderboard: received data", data);
     currentHighScores = data.highScores;
     console.log("loadLeaderboard: currentHighScores", currentHighScores);
+    updateInfoLine();
 
     // Show leaderboard on game runner canvas
     if (gameRunner) {
@@ -1094,11 +1097,28 @@ document.getElementById("btn-publish-current")?.addEventListener("click", handle
 
 // Sound is off until the player turns it on, and they can turn it off again at any time
 const soundButton = document.getElementById("btn-sound");
+const SPEAKER_ON = '<svg viewBox="0 0 8 8" aria-hidden="true"><path fill="currentColor" d="M3 1h1v6H3V6H2V5H0V3h2V2h1zM5 2h1v1h1v2H6v1H5V5h1V3H5z"/></svg>';
+const SPEAKER_OFF = '<svg viewBox="0 0 8 8" aria-hidden="true"><path fill="currentColor" d="M3 1h1v6H3V6H2V5H0V3h2V2h1zM5 3h1v1h1V3h1v1H7v1h1v1H7V5H6v1H5V5h1V4H5z"/></svg>';
 function renderSoundButton(on) {
   if (!soundButton) return;
-  soundButton.textContent = on ? "SOUND ON" : "SOUND OFF";
+  soundButton.innerHTML = on ? SPEAKER_ON : SPEAKER_OFF;
+  const label = on ? "Sound on" : "Sound off";
+  soundButton.title = label;
+  soundButton.setAttribute("aria-label", label);
   soundButton.classList.toggle("on", on);
   soundButton.setAttribute("aria-pressed", String(on));
+}
+
+// Title and best score above the screen
+const infoTitleElement = document.getElementById("info-title");
+const infoBestElement = document.getElementById("info-best");
+function updateInfoLine() {
+  const title = gameRunner?.gameDefinition?.metadata?.title || "";
+  if (infoTitleElement) infoTitleElement.textContent = title.toUpperCase();
+  const best = currentHighScores?.[0]?.score;
+  if (infoBestElement) {
+    infoBestElement.innerHTML = best ? `BEST <b>${Number(best).toLocaleString("en-US")}</b>` : "";
+  }
 }
 renderSoundButton(isSoundEnabled());
 soundButton?.addEventListener("click", () => {

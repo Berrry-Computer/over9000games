@@ -180,6 +180,7 @@ body {
 
 /* Console screen */
 .console-screen {
+  container-type: size; /* lets .canvas-wrapper size itself from this box */
   flex: 1 1 auto;
   background: var(--nes-black);
   padding: 0;
@@ -194,9 +195,11 @@ body {
 }
 
 .canvas-wrapper {
+  /* The largest square that fits the screen area, whichever side is shorter
+     (height: 100% + max-width broke the square on narrow phones) */
   aspect-ratio: 1 / 1;
-  height: 100%;
-  max-width: 100%;
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
   position: relative;
 }
 
@@ -248,6 +251,7 @@ body {
 /* Controls */
 .controls {
   background: var(--nes-light-gray);
+  touch-action: none; /* every finger goes to the pointer handlers in game-runner.js */
   padding: 16px 12px;
   display: flex;
   justify-content: space-between;
@@ -1444,4 +1448,306 @@ body.force-mobile .keyboard-bindings {
     font-size: 6px;
     padding: 8px 4px;
   }
+}
+/* ======================================================================
+   Console look (Dec 2026): one palette, compact top bar, framed square
+   screen, one-piece D-pad and matching A/B. Overrides the older rules above.
+   ====================================================================== */
+:root {
+  --ui-body: #221c2b;
+  --ui-body-dark: #1a1521;
+  --ui-panel: #2c2537;
+  --ui-edge: #3a3147;
+  --ui-key: #403752;
+  --ui-key-shadow: #15111b;
+  --ui-gold: #ffd866;
+  --ui-gold-edge: #b8861e;
+  --ui-purple: #8b5cf6;
+  --ui-red: #d0353f;
+  --ui-text: #efe9f7;
+  --ui-muted: #9a8fab;
+}
+
+.console-container {
+  background: linear-gradient(180deg, var(--ui-body) 0%, var(--ui-body-dark) 100%);
+}
+
+/* --- top bar --- */
+.action-bar {
+  background: transparent;
+  border-bottom: none;
+  padding: 10px 10px 4px;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.action-bar .brand {
+  margin-right: auto;
+  font-size: 9px;
+  color: var(--ui-gold);
+  text-shadow: 2px 2px 0 #5a2d0c;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+.action-bar .btn,
+.action-bar .btn.edit-btn,
+.action-bar .btn.restart-btn,
+.action-bar .btn.sound-btn,
+.action-bar .btn.debug-btn {
+  flex: 0 0 auto;
+  min-height: 0;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 8px;
+  color: var(--ui-text);
+  text-shadow: none;
+  background: var(--ui-panel);
+  border: 2px solid var(--ui-edge);
+  border-bottom-width: 4px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.action-bar .btn.icon-btn {
+  width: 38px;
+  padding: 0;
+}
+
+.action-bar .btn svg {
+  width: 14px;
+  height: 14px;
+  shape-rendering: crispEdges;
+}
+
+.action-bar .btn.sound-btn.on {
+  color: var(--ui-gold);
+  background: var(--ui-panel);
+  border-color: var(--ui-edge);
+}
+
+.action-bar .btn.post-btn {
+  flex: 0 0 auto;
+  height: 34px;
+  min-height: 0;
+  padding: 0 12px;
+  font-size: 8px;
+  background: var(--ui-gold);
+  color: #2a1a05;
+  text-shadow: none;
+  border: 2px solid var(--ui-gold-edge);
+  border-bottom-width: 4px;
+  border-radius: 8px;
+}
+
+.action-bar .btn.post-btn:disabled,
+.action-bar .btn.post-btn.disabled {
+  background: var(--ui-panel);
+  color: var(--ui-muted);
+  border-color: var(--ui-edge);
+  opacity: 0.6;
+}
+
+.action-bar .btn:active {
+  border-bottom-width: 2px;
+  transform: translateY(2px);
+}
+
+/* --- info line --- */
+.info-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 14px 8px;
+  font-size: 8px;
+  color: var(--ui-muted);
+  flex-shrink: 0;
+  min-height: 24px;
+}
+
+.info-line #info-title {
+  color: var(--ui-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.info-line #info-best {
+  font-size: 7px;
+  white-space: nowrap;
+}
+
+.info-line #info-best b {
+  color: var(--ui-gold);
+  font-weight: normal;
+}
+
+/* --- screen frame --- */
+.console-screen {
+  /* As tall as the phone is wide (a square), shrinking if the controls need the room;
+     the controls get any spare height below it */
+  flex: 0 1 100vw;
+  background: #0f0c14;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.05), 0 3px 0 #0a080d;
+}
+
+.power-led {
+  position: absolute;
+  left: 14px;
+  top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 6px;
+  color: var(--ui-muted);
+  pointer-events: none;
+}
+
+.power-led i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff4b5c;
+  box-shadow: 0 0 6px #ff4b5c;
+}
+
+/* --- controls --- */
+.controls {
+  position: relative;
+  flex: 1 0 auto;
+  background: transparent;
+  border-top: none;
+  border-bottom: none;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+/* D-pad: the five squares read as one cross */
+.dpad {
+  gap: 0;
+}
+
+.dpad-row {
+  gap: 0;
+}
+
+.dpad .control-btn,
+.dpad .control-btn:not(.action-btn) {
+  background: var(--ui-key);
+  color: #d6cbe8;
+  border: none;
+  font-size: 9px;
+  text-shadow: none;
+  box-shadow: 0 4px 0 var(--ui-key-shadow), inset 0 2px 0 rgba(255, 255, 255, 0.1);
+}
+
+.dpad-up { border-radius: 8px 8px 0 0; }
+.dpad-down { border-radius: 0 0 8px 8px; }
+.dpad-left { border-radius: 8px 0 0 8px; }
+.dpad-right { border-radius: 0 8px 8px 0; }
+
+.dpad .dpad-center {
+  background: radial-gradient(circle, #2a2336 0 30%, var(--ui-key) 34%);
+  border: none;
+  box-shadow: 0 4px 0 var(--ui-key-shadow), inset 0 2px 0 rgba(255, 255, 255, 0.1);
+}
+
+.dpad .control-btn.pressed,
+.dpad .control-btn:active {
+  background: var(--ui-purple);
+  color: #ffffff;
+  border: none;
+  transform: none;
+}
+
+/* START */
+.start-container {
+  flex-direction: column-reverse;
+  gap: 8px;
+}
+
+.start-label {
+  font-size: 6px;
+  color: #c9bedb;
+  text-shadow: none;
+}
+
+.pause-btn,
+.control-btn.pause-btn:not(.action-btn) {
+  width: 44px !important;
+  height: 14px !important;
+  border-radius: 7px;
+  background: var(--ui-key);
+  border: none;
+  box-shadow: 0 3px 0 var(--ui-key-shadow), inset 0 2px 0 rgba(255, 255, 255, 0.12);
+}
+
+.pause-btn:active {
+  border: none;
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ui-key-shadow);
+}
+
+/* A / B: matching red buttons on a tilted tray, letters underneath */
+.action-buttons::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 50%;
+  height: 58%;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.25);
+  transform: translateY(-50%) rotate(-24deg);
+}
+
+.action-btn,
+#btn-a,
+#btn-b {
+  background: radial-gradient(circle at 40% 32%, #f26b73, var(--ui-red) 55%, #8f1d26);
+  color: transparent;
+  text-shadow: none;
+  border: none;
+  box-shadow: 0 5px 0 #5c1118, 0 8px 14px rgba(0, 0, 0, 0.4);
+}
+
+.action-btn::after {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 10px);
+  transform: translateX(-50%);
+  font-size: 8px;
+  color: var(--ui-muted);
+}
+
+#btn-a::after { content: 'A'; }
+#btn-b::after { content: 'B'; }
+
+.action-btn:active,
+.action-btn.pressed {
+  border: none;
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 #5c1118, 0 3px 6px rgba(0, 0, 0, 0.4);
+  filter: brightness(1.12);
+}
+
+/* Desktop shows keyboard hints instead of touch controls */
+.keyboard-bindings {
+  background: transparent;
+  border-top: none;
+  border-bottom: none;
+}
+
+.binding-label {
+  color: var(--ui-gold);
+  text-shadow: none;
+}
+
+.binding-value {
+  color: var(--ui-muted);
+  text-shadow: none;
 }

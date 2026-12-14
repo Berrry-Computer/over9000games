@@ -146,34 +146,30 @@ export class GameRunner {
       'KeyX': 'a'
     };
 
+    // Keyboard and touch are tracked apart, so lifting a finger can't release a held key
+    this.inputSources = { key: {}, touch: {} };
+    // A press that starts and ends between two frames is kept until a frame has seen it
+    this.latchedInput = {};
     buttons.forEach(btn => {
       this.inputState[btn] = false;
       this.prevInputState[btn] = false;
     });
 
+    const isTyping = () => {
+      const el = document.activeElement;
+      return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.contentEditable === 'true');
+    };
+
     document.addEventListener('keydown', (e) => {
       const button = keyMap[e.code];
-      if (button) {
-        const activeElement = document.activeElement;
-        const isInputElement = activeElement && (
-          activeElement.tagName === 'INPUT' ||
-          activeElement.tagName === 'TEXTAREA' ||
-          activeElement.contentEditable === 'true'
-        );
-
-        if (!isInputElement) {
-          this.audioManager.tryResume(); // Auto-enable audio on keyboard input
-          this.inputState[button] = true;
-          e.preventDefault();
-        }
+      if (button && !isTyping()) {
+        this.audioManager.tryResume(); // Auto-enable audio on keyboard input
+        this.setButton('key', button, true);
+        e.preventDefault();
       }
 
       // Handle special keys for pause/restart
-      if (!document.activeElement || (
-        document.activeElement.tagName !== 'INPUT' &&
-        document.activeElement.tagName !== 'TEXTAREA' &&
-        document.activeElement.contentEditable !== 'true'
-      )) {
+      if (!isTyping()) {
         if (e.code === 'Space') {
           this.togglePause();
           e.preventDefault();
@@ -189,144 +185,121 @@ export class GameRunner {
     document.addEventListener('keyup', (e) => {
       const button = keyMap[e.code];
       if (button) {
-        const activeElement = document.activeElement;
-        const isInputElement = activeElement && (
-          activeElement.tagName === 'INPUT' ||
-          activeElement.tagName === 'TEXTAREA' ||
-          activeElement.contentEditable === 'true'
-        );
-
-        if (!isInputElement) {
-          this.inputState[button] = false;
-          e.preventDefault();
-        }
+        this.setButton('key', button, false);
+        if (!isTyping()) e.preventDefault();
       }
     });
 
-    ['up', 'down', 'left', 'right', 'a', 'b'].forEach(btn => {
-      const element = document.getElementById(`btn-${btn}`);
-      if (element) {
-        element.addEventListener('mousedown', () => {
-          this.audioManager.tryResume(); // Auto-enable audio on any interaction
-          this.inputState[btn] = true;
-        });
-        element.addEventListener('mouseup', () => this.inputState[btn] = false);
-        element.addEventListener('touchstart', (e) => {
-          e.preventDefault();
-          this.audioManager.tryResume(); // Auto-enable audio on any touch
-          this.inputState[btn] = true;
-        });
-        element.addEventListener('touchend', (e) => {
-          e.preventDefault();
-          this.inputState[btn] = false;
-        });
-      }
-    });
+    // Keys and fingers held when the page loses focus never get their release event
+    const releaseAll = () => {
+      buttons.forEach(btn => {
+        this.setButton('key', btn, false);
+        this.setButton('touch', btn, false);
+      });
+      this.releaseTouches?.();
+    };
+    window.addEventListener('blur', releaseAll);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
-    // Enhanced touch zone for d-pad
-    this.setupDPadTouchZone();
+    this.setupTouchControls();
   }
 
-  setupDPadTouchZone() {
-    const touchZone = document.getElementById('dpad-touch-zone');
-    if (!touchZone) return;
+  setButton(source, button, down) {
+    this.inputSources[source][button] = down;
+    const now = !!(this.inputSources.key[button] || this.inputSources.touch[button]);
+    if (now && !this.inputState[button]) this.latchedInput[button] = true;
+    this.inputState[button] = now;
+  }
 
-    let isActive = false;
-    const directionButtons = {
-      up: document.getElementById('btn-up'),
-      down: document.getElementById('btn-down'),
-      left: document.getElementById('btn-left'),
-      right: document.getElementById('btn-right')
+  // Every finger on the pad is tracked on its own (pointer events), so the D-pad and A/B
+  // work together, a thumb can slide between directions or from B to A, and resting a
+  // thumb between A and B presses both.
+  setupTouchControls() {
+    const controls = document.querySelector('.controls');
+    const dpadZone = document.getElementById('dpad-touch-zone');
+    const actionArea = document.querySelector('.action-buttons');
+    const els = {};
+    ['up', 'down', 'left', 'right', 'a', 'b'].forEach(btn => { els[btn] = document.getElementById(`btn-${btn}`); });
+    if (!controls || !dpadZone || !actionArea || !els.a || !els.b) return;
+
+    const pointers = new Map(); // pointerId -> { area: 'dpad' | 'ab', x, y }
+
+    const inside = (rect, x, y, pad = 0) =>
+      x >= rect.left - pad && x <= rect.right + pad && y >= rect.top - pad && y <= rect.bottom + pad;
+    const center = (el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 };
     };
 
-    const updateDirectionFromTouch = (touch) => {
-      const rect = touchZone.getBoundingClientRect();
-      const centerX = rect.left + rect.width / 2;
-      const centerY = rect.top + rect.height / 2;
+    const dpadButtons = (x, y) => {
+      const rect = dpadZone.getBoundingClientRect();
+      const dx = x - (rect.left + rect.width / 2);
+      const dy = y - (rect.top + rect.height / 2);
+      const deadzone = Math.max(10, rect.width * 0.07);
+      const out = [];
+      if (Math.abs(dx) <= deadzone && Math.abs(dy) <= deadzone) return out;
+      // Each axis counts once it is at least 40% of the other, giving 8 directions
+      if (Math.abs(dy) > Math.abs(dx) * 0.4) out.push(dy < 0 ? 'up' : 'down');
+      if (Math.abs(dx) > Math.abs(dy) * 0.4) out.push(dx < 0 ? 'left' : 'right');
+      return out;
+    };
 
-      const deltaX = touch.clientX - centerX;
-      const deltaY = touch.clientY - centerY;
+    const abButtons = (x, y) => {
+      const a = center(els.a), b = center(els.b);
+      // Position along the line from B to A, and distance from that line
+      const vx = a.x - b.x, vy = a.y - b.y;
+      const len = Math.hypot(vx, vy) || 1;
+      const t = ((x - b.x) * vx + (y - b.y) * vy) / (len * len);
+      const off = Math.abs((x - b.x) * vy - (y - b.y) * vx) / len;
+      if (t > 0.35 && t < 0.65 && off < a.r) return ['a', 'b'];
+      const da = Math.hypot(x - a.x, y - a.y), db = Math.hypot(x - b.x, y - b.y);
+      if (Math.min(da, db) > a.r * 1.6) return [];
+      return [da <= db ? 'a' : 'b'];
+    };
 
-      // Deadzone threshold (pixels)
-      const deadzone = 15;
+    const areaAt = (x, y) => {
+      if (inside(dpadZone.getBoundingClientRect(), x, y)) return 'dpad';
+      if (inside(actionArea.getBoundingClientRect(), x, y, 12)) return 'ab';
+      return null;
+    };
 
-      // Clear all directions first
-      ['up', 'down', 'left', 'right'].forEach(dir => {
-        this.inputState[dir] = false;
-        if (directionButtons[dir]) {
-          directionButtons[dir].classList.remove('pressed');
-        }
-      });
-
-      // Apply new directions based on touch position
-      if (Math.abs(deltaX) > deadzone || Math.abs(deltaY) > deadzone) {
-        if (Math.abs(deltaY) > Math.abs(deltaX) * 0.4) {
-          if (deltaY < 0) {
-            this.inputState['up'] = true;
-            directionButtons.up?.classList.add('pressed');
-          } else {
-            this.inputState['down'] = true;
-            directionButtons.down?.classList.add('pressed');
-          }
-        }
-
-        if (Math.abs(deltaX) > Math.abs(deltaY) * 0.4) {
-          if (deltaX < 0) {
-            this.inputState['left'] = true;
-            directionButtons.left?.classList.add('pressed');
-          } else {
-            this.inputState['right'] = true;
-            directionButtons.right?.classList.add('pressed');
-          }
-        }
+    const update = () => {
+      const down = {};
+      for (const p of pointers.values()) {
+        for (const btn of (p.area === 'dpad' ? dpadButtons : abButtons)(p.x, p.y)) down[btn] = true;
+      }
+      for (const btn of Object.keys(els)) {
+        this.setButton('touch', btn, !!down[btn]);
+        els[btn]?.classList.toggle('pressed', !!down[btn]);
       }
     };
 
-    const clearDirections = () => {
-      ['up', 'down', 'left', 'right'].forEach(dir => {
-        this.inputState[dir] = false;
-        if (directionButtons[dir]) {
-          directionButtons[dir].classList.remove('pressed');
-        }
-      });
-      isActive = false;
-    };
+    this.releaseTouches = () => { pointers.clear(); update(); };
 
-    // Unified start handler for both touch and mouse
-    const handleStart = (e) => {
+    controls.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const area = areaAt(e.clientX, e.clientY);
+      if (!area) return; // START and empty space keep their normal behaviour
       e.preventDefault();
-      this.audioManager.tryResume(); // Auto-enable audio on D-pad touch
-      if (!isActive) {
-        isActive = true;
-        const point = e.touches ? e.touches[0] : e;
-        updateDirectionFromTouch(point);
-      }
-    };
-
-    // Unified move handler for both touch and mouse
-    const handleMove = (e) => {
+      this.audioManager.tryResume(); // Auto-enable audio on touch
+      try { controls.setPointerCapture(e.pointerId); } catch {}
+      pointers.set(e.pointerId, { area, x: e.clientX, y: e.clientY });
+      update();
+    });
+    controls.addEventListener('pointermove', (e) => {
+      const p = pointers.get(e.pointerId);
+      if (!p) return;
       e.preventDefault();
-      if (isActive) {
-        const point = e.touches ? e.touches[0] : e;
-        updateDirectionFromTouch(point);
-      }
+      p.x = e.clientX;
+      p.y = e.clientY;
+      update();
+    });
+    const end = (e) => {
+      if (pointers.delete(e.pointerId)) update();
     };
-
-    // Unified end handler for both touch and mouse
-    const handleEnd = (e) => {
-      e.preventDefault();
-      if (isActive) {
-        clearDirections();
-      }
-    };
-
-    // Add listeners for both touch and mouse events
-    ['touchstart', 'mousedown'].forEach(evt => touchZone.addEventListener(evt, handleStart));
-    ['touchmove', 'mousemove'].forEach(evt => touchZone.addEventListener(evt, handleMove));
-    ['touchend', 'mouseup'].forEach(evt => touchZone.addEventListener(evt, handleEnd));
-
-    touchZone.addEventListener('touchcancel', handleEnd);
-    touchZone.addEventListener('mouseleave', handleEnd);
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(evt => controls.addEventListener(evt, end));
+    // Long presses must not open a context menu or select text
+    controls.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   async loadCode(gameCode, options = {}) {
@@ -397,6 +370,7 @@ export class GameRunner {
     // Apply options
     this.isPublished = isPublished;
     this.isGeneratedGame = isGenerated;
+    this.onGameLoaded?.(this);
 
     if (autoStart) {
       this.startGame();
@@ -413,11 +387,11 @@ export class GameRunner {
   }
 
   isPressed(button) {
-    return this.inputState[button] || false;
+    return this.inputState[button] || this.latchedInput?.[button] || false;
   }
 
   justPressed(button) {
-    return (this.inputState[button] || false) && !(this.prevInputState[button] || false);
+    return this.isPressed(button) && !(this.prevInputState[button] || false);
   }
 
   getScore() {
@@ -667,9 +641,11 @@ export class GameRunner {
   };
 
   updateInput() {
+    // prev is what this frame's update() saw, so a latched tap still counts as released next frame
     Object.keys(this.inputState).forEach(key => {
-      this.prevInputState[key] = this.inputState[key];
+      this.prevInputState[key] = this.isPressed(key);
     });
+    this.latchedInput = {};
   }
 
   executeGameUpdate() {
