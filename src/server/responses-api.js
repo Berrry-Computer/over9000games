@@ -5,6 +5,9 @@ import { HeadlessGameRunner } from './headless-game-runner.js';
 
 // Shown to players instead of OpenAI's quota/rate-limit details (billing links etc.)
 const AI_UNAVAILABLE = 'The AI service is busy or out of credits right now. Please try again later.';
+const AI_ERROR = 'The AI service had a problem. Please try again in a minute.';
+const MAX_ATTEMPTS = 3;
+const RETRY_DELAYS_MS = [1000, 3000];
 
 export class ResponsesAPI {
   constructor(apiKey) {
@@ -63,22 +66,36 @@ export class ResponsesAPI {
       background: true
     };
 
-    const response = await fetch(this.baseURL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${this.apiKey}`
-      },
-      body: JSON.stringify(requestBody)
-    });
+    // OpenAI sometimes answers 500/502/503 for a moment; retry those (and network errors) before giving up
+    let response;
+    for (let attempt = 1; ; attempt++) {
+      let retryReason;
+      try {
+        response = await fetch(this.baseURL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${this.apiKey}`
+          },
+          body: JSON.stringify(requestBody)
+        });
+        if (response.status < 500) break;
+        retryReason = `${response.status} - ${await response.text()}`;
+      } catch (networkError) {
+        retryReason = networkError.message;
+      }
+      console.error(`OpenAI Responses API error (attempt ${attempt}/${MAX_ATTEMPTS}): ${retryReason}`);
+      if (attempt >= MAX_ATTEMPTS) throw new Error(AI_ERROR);
+      await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS_MS[attempt - 1]));
+    }
 
     if (!response.ok) {
       const errorText = await response.text();
+      console.error(`OpenAI Responses API error: ${response.status} - ${errorText}`);
       if (response.status === 429) {
-        console.error(`OpenAI Responses API error: 429 - ${errorText}`);
         throw new Error(AI_UNAVAILABLE);
       }
-      throw new Error(`OpenAI Responses API error: ${response.status} ${response.statusText} - ${errorText}`);
+      throw new Error(`OpenAI Responses API error: ${response.status} ${response.statusText}`);
     }
 
     const data = await response.json();
@@ -155,6 +172,8 @@ export class ResponsesAPI {
       let errorMessage = message || 'Unknown error from OpenAI';
       if (type === 'insufficient_quota' || code === 'rate_limit_exceeded') {
         errorMessage = AI_UNAVAILABLE;
+      } else if (type === 'server_error' || code === 'server_error') {
+        errorMessage = AI_ERROR;
       }
 
       return {

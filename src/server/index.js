@@ -31,7 +31,8 @@ const FINISHED_STATUSES = ['tool_calls', 'needs_review', 'needs_fix', 'completed
 
 
 // Middleware for JSON body parsing
-app.use(express.json());
+// Drafts send every version of the game (up to 10, each up to ~80KB of code), so allow more than the 100KB default
+app.use(express.json({ limit: '5mb' }));
 // Middleware for URL-encoded body parsing
 app.use(express.urlencoded({ extended: true }));
 // Middleware for plain text body parsing
